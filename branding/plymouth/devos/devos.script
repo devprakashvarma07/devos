@@ -1,0 +1,210 @@
+# DevOS boot splash — animated new logo, native boot progress.
+# Logo scale/fade intro + soft brand halo bloom + wordmark reveal.
+# Plymouth script; no external binaries.
+
+screen_width = Window.GetWidth();
+screen_height = Window.GetHeight();
+
+Window.SetBackgroundTopColor(0.0, 0.0, 0.0);
+Window.SetBackgroundBottomColor(0.0, 0.0, 0.0);
+
+ui_scale = screen_width / 1920.0;
+height_scale = screen_height / 1080.0;
+if (height_scale < ui_scale) {
+    ui_scale = height_scale;
+}
+
+logo_source = Image("devos-dolphin.png");
+logo_width = Math.Int(128 * ui_scale);
+logo_height = Math.Int(logo_source.GetHeight() * logo_width / logo_source.GetWidth());
+if (logo_width < 1) { logo_width = 1; }
+if (logo_height < 1) { logo_height = 1; }
+
+wordmark_source = Image("devos-wordmark.png");
+wordmark_width = Math.Int(104 * ui_scale);
+wordmark_height = Math.Int(wordmark_source.GetHeight() * wordmark_width / wordmark_source.GetWidth());
+if (wordmark_width < 1) { wordmark_width = 1; }
+if (wordmark_height < 1) { wordmark_height = 1; }
+
+gap = Math.Int(10 * ui_scale);
+if (gap < 1) { gap = 1; }
+
+group_height = logo_height + gap + wordmark_height;
+final_logo_y = Math.Int(screen_height * 0.44 - group_height / 2);
+final_word_y = final_logo_y + logo_height + gap;
+
+# --- soft brand halo (behind the logo) -------------------------------------
+halo_source = Image("devos-halo.png");
+halo_full = Math.Int(logo_width * 2.8);
+if (halo_full < 1) { halo_full = 1; }
+
+halo_sprite = Sprite(halo_source.Scale(1, 1));
+halo_sprite.SetZ(8);
+halo_sprite.SetOpacity(0);
+
+# --- logo ------------------------------------------------------------------
+logo_sprite = Sprite(logo_source.Scale(logo_width, logo_height));
+logo_sprite.SetZ(10);
+logo_sprite.SetOpacity(0);
+
+# --- wordmark --------------------------------------------------------------
+wordmark_sprite = Sprite(wordmark_source.Scale(wordmark_width, wordmark_height));
+wordmark_sprite.SetX(Math.Int((screen_width - wordmark_width) / 2));
+wordmark_sprite.SetZ(11);
+wordmark_sprite.SetOpacity(0);
+
+# --- progress bar ----------------------------------------------------------
+bar_width = Math.Int(Math.Min(180, screen_width * 0.36));
+if (bar_width < 80) { bar_width = 80; }
+bar_height = Math.Int(5 * ui_scale);
+if (bar_height < 2) { bar_height = 2; }
+if (bar_height > 6) { bar_height = 6; }
+bar_bottom = Math.Int(Math.Min(58, screen_height * 0.055));
+bar_x = Math.Int((screen_width - bar_width) / 2);
+bar_y = screen_height - bar_bottom - bar_height;
+
+bar_bg_source = Image("progress_bg.png");
+bar_bg_sprite = Sprite(bar_bg_source.Scale(bar_width, bar_height));
+bar_bg_sprite.SetX(bar_x);
+bar_bg_sprite.SetY(bar_y);
+bar_bg_sprite.SetZ(20);
+bar_bg_sprite.SetOpacity(0);
+
+bar_fg_source = Image("progress_fg.png");
+bar_fg_sprite = Sprite(bar_fg_source.Scale(1, bar_height));
+bar_fg_sprite.SetX(bar_x);
+bar_fg_sprite.SetY(bar_y);
+bar_fg_sprite.SetZ(21);
+bar_fg_sprite.SetOpacity(0);
+
+last_width = 0;
+bar_has_progress = 0;
+last_real_progress = 0;  # sirf asli boot progress; bar kabhi peeche nahi jata
+bar_reveal = 0;
+tick = 0;
+last_logo_w = 0;
+last_logo_h = 0;
+last_halo_size = 0;
+
+# --- easing ----------------------------------------------------------------
+fun ease_out_cubic(p) {
+    return 1 - (1 - p) * (1 - p) * (1 - p);
+}
+
+fun ease_out_back(p) {
+    c1 = 1.70158;
+    c3 = c1 + 1;
+    q = p - 1;
+    return 1 + c3 * q * q * q + c1 * q * q;
+}
+
+# --- boot progress ---------------------------------------------------------
+fun update_progress(duration, progress) {
+    if (progress < 0) { progress = 0; }
+    if (progress > 1) { progress = 1; }
+
+    # Real processing only — koi timer/demo fill nahi. Plymouth ye progress
+    # systemd ke asal me complete hue units se deta hai; bar wahi dikhati hai.
+    if (progress > last_real_progress) { last_real_progress = progress; }
+    if (last_real_progress > 0) { bar_has_progress = 1; } else { bar_has_progress = 0; }
+
+    width = Math.Int(bar_width * last_real_progress);
+    if (width < 1) { width = 1; }
+
+    if (width != last_width) {
+        bar_fg_sprite.SetImage(bar_fg_source.Scale(width, bar_height));
+        last_width = width;
+    }
+}
+
+# --- 30fps animation -------------------------------------------------------
+fun refresh() {
+    tick = tick + 1;
+
+    # logo: drop-in with a soft overshoot, fade in first
+    if (tick < 26) { p = tick / 26.0; } else { p = 1.0; }
+    e = ease_out_cubic(p);
+    b = ease_out_back(p);
+
+    scale = 0.62 + 0.38 * b;
+    if (scale > 1.06) { scale = 1.06; }
+    if (scale < 0.62) { scale = 0.62; }
+
+    op = ease_out_cubic(Math.Min(p * 1.8, 1.0));
+    drop = Math.Int(12 * ui_scale * (1 - e));
+
+    cur_w = Math.Int(logo_width * scale);
+    cur_h = Math.Int(logo_height * scale);
+    if (cur_w < 1) { cur_w = 1; }
+    if (cur_h < 1) { cur_h = 1; }
+
+    if (cur_w != last_logo_w || cur_h != last_logo_h) {
+        logo_sprite.SetImage(logo_source.Scale(cur_w, cur_h));
+        last_logo_w = cur_w;
+        last_logo_h = cur_h;
+    }
+
+    logo_center_y = final_logo_y + Math.Int(logo_height / 2) + drop;
+    logo_sprite.SetX(Math.Int((screen_width - cur_w) / 2));
+    logo_sprite.SetY(logo_center_y - Math.Int(cur_h / 2));
+    logo_sprite.SetOpacity(op);
+
+    # halo: quick bloom, settles to a slow ambient pulse
+    if (tick < 40) {
+        hq = tick / 40.0;
+        fadein = Math.Min(tick / 8.0, 1.0);
+        hop = (0.14 + 0.48 * Math.Sin(Math.Pi * hq)) * fadein;
+        hs = Math.Int(halo_full * (0.25 + 0.75 * ease_out_cubic(hq)));
+    } else {
+        ph = (tick - 40) * 2 * Math.Pi / 105.0;
+        hop = 0.14 + 0.035 * Math.Sin(ph);
+        hs = halo_full;
+    }
+    if (hs < 1) { hs = 1; }
+    if (hs != last_halo_size) {
+        halo_sprite.SetImage(halo_source.Scale(hs, hs));
+        last_halo_size = hs;
+    }
+    halo_sprite.SetX(Math.Int((screen_width - hs) / 2));
+    halo_sprite.SetY(logo_center_y - Math.Int(hs / 2));
+    halo_sprite.SetOpacity(hop);
+
+    # wordmark: slide up + fade in after the icon settles
+    if (tick < 30) {
+        wop = 0;
+        woff = Math.Int(10 * ui_scale);
+    } else {
+        wp = (tick - 30) / 24.0;
+        if (wp > 1) { wp = 1; }
+        we = ease_out_cubic(wp);
+        wop = we;
+        woff = Math.Int(10 * ui_scale * (1 - we));
+    }
+    wordmark_sprite.SetY(final_word_y + woff);
+    wordmark_sprite.SetOpacity(wop);
+
+    # progress bar: fade + slide in once the logo intro is done
+    if (tick < 38) {
+        bar_reveal = 0;
+    } else {
+        br = (tick - 38) / 26.0;
+        if (br > 1) { br = 1; }
+        bar_reveal = ease_out_cubic(br);
+    }
+    by = bar_y + Math.Int(6 * ui_scale * (1 - bar_reveal));
+    bar_bg_sprite.SetY(by);
+    bar_fg_sprite.SetY(by);
+    bar_bg_sprite.SetOpacity(0.85 * bar_reveal);
+    if (bar_has_progress) {
+        bar_fg_sprite.SetOpacity(bar_reveal);
+    } else {
+        bar_fg_sprite.SetOpacity(0);
+    }
+}
+
+Plymouth.SetRefreshRate(30);
+Plymouth.SetRefreshFunction(refresh);
+Plymouth.SetBootProgressFunction(update_progress);
+
+fun ignore_message(text) { }
+Plymouth.SetMessageFunction(ignore_message);
